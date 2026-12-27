@@ -187,6 +187,9 @@
       this.lookTouchId = null;
       this.lookLastX = 0;
       this.lookLastY = 0;
+      this.atkTouchId = null;
+      this.atkLastX = 0;
+      this.atkLastY = 0;
 
       // Stage & Wave State
       this.stage = 1;
@@ -297,14 +300,21 @@
         fullscreenBtn: document.getElementById('fullscreen-btn'),
         muteBtn: document.getElementById('mute-btn'),
         pauseHudBtn: document.getElementById('pause-hud-btn'),
+        floatingFsBtn: document.getElementById('floating-fs-btn'),
+        floatingMuteBtn: document.getElementById('floating-mute-btn'),
+        floatingPauseBtn: document.getElementById('floating-pause-btn'),
         lockHint: document.getElementById('lock-hint'),
 
         touchControls: document.getElementById('touch-controls'),
+        touchJoyZone: document.getElementById('touch-joy-zone'),
         touchJoystick: document.getElementById('touch-joystick'),
         joyKnob: document.getElementById('joy-knob'),
         touchAttackBtn: document.getElementById('touch-attack-btn'),
         touchSkillBtn: document.getElementById('touch-skill-btn'),
+        touchSkillFill: document.getElementById('touch-skill-fill'),
+        touchSkillLabel: document.getElementById('touch-skill-label'),
         touchDashBtn: document.getElementById('touch-dash-btn'),
+        touchDashLabel: document.getElementById('touch-dash-label'),
         touchTurnBtn: document.getElementById('touch-turn-btn'),
 
         startOverlay: document.getElementById('start-overlay'),
@@ -514,23 +524,32 @@
       this.dom.retryBtn.addEventListener('click', () => this.startNewRun());
       this.dom.resumeBtn.addEventListener('click', () => this.resumeGame());
       this.dom.restartPauseBtn.addEventListener('click', () => this.startNewRun());
-      this.dom.muteBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this._toggleMute();
-      });
-
-      if (this.dom.pauseHudBtn) {
-        this.dom.pauseHudBtn.addEventListener('mousedown', (e) => e.stopPropagation());
-        this.dom.pauseHudBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (this.state === 'playing') this.pauseGame();
-        });
-      }
-
-      // Fullscreen buttons (Start screen, In-Game HUD, Pause menu)
-      [this.dom.fullscreenBtn, this.dom.startFullscreenBtn, this.dom.pauseFullscreenBtn].forEach((btn) => {
+      [this.dom.muteBtn, this.dom.floatingMuteBtn].forEach((btn) => {
         if (!btn) return;
         btn.addEventListener('mousedown', (e) => e.stopPropagation());
+        btn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this._toggleMute();
+        });
+      });
+
+      [this.dom.pauseHudBtn, this.dom.floatingPauseBtn].forEach((btn) => {
+        if (!btn) return;
+        btn.addEventListener('mousedown', (e) => e.stopPropagation());
+        btn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this.state === 'playing') this.pauseGame();
+          else if (this.state === 'paused') this.resumeGame();
+        });
+      });
+
+      // Fullscreen buttons (Floating top-right, Start screen, In-Game HUD, Pause menu)
+      [this.dom.fullscreenBtn, this.dom.floatingFsBtn, this.dom.startFullscreenBtn, this.dom.pauseFullscreenBtn].forEach((btn) => {
+        if (!btn) return;
+        btn.addEventListener('mousedown', (e) => e.stopPropagation());
+        btn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           this._toggleFullscreen();
@@ -689,7 +708,8 @@
 
     _toggleMute() {
       const muted = this.sound.toggleMute();
-      this.dom.muteBtn.textContent = muted ? '🔇 음소거' : '🔊 사운드';
+      if (this.dom.muteBtn) this.dom.muteBtn.textContent = muted ? '🔇 음소거' : '🔊 사운드';
+      if (this.dom.floatingMuteBtn) this.dom.floatingMuteBtn.textContent = muted ? '🔇' : '🔊';
     }
 
     _isFullscreen() {
@@ -727,8 +747,11 @@
       if (this.dom.fullscreenBtn) {
         this.dom.fullscreenBtn.textContent = active ? '⛶ 창모드' : '⛶ 전체화면';
       }
+      if (this.dom.floatingFsBtn) {
+        this.dom.floatingFsBtn.textContent = active ? '⛶ 창모드' : '⛶ 전체화면';
+      }
       if (this.dom.startFullscreenBtn) {
-        this.dom.startFullscreenBtn.textContent = active ? '⛶ 전체화면 해제' : '⛶ 전체화면으로 전환';
+        this.dom.startFullscreenBtn.textContent = active ? '⛶ 창모드' : '⛶ 전체화면';
       }
       if (this.dom.pauseFullscreenBtn) {
         this.dom.pauseFullscreenBtn.textContent = active ? '⛶ 전체화면 해제' : '⛶ 전체화면 전환';
@@ -754,10 +777,11 @@
         if (!this.isTouchDevice) this._enableTouchUI();
       }, { passive: true, once: true });
 
-      // 1. Virtual Joystick (Left Thumb Movement)
+      // 1. Floating Virtual Joystick (Touch anywhere inside left-bottom zone!)
+      const joyZone = this.dom.touchJoyZone || this.dom.touchJoystick;
       const joy = this.dom.touchJoystick;
       const knob = this.dom.joyKnob;
-      const maxRadius = 38;
+      const maxRadius = 40;
 
       const updateJoyVisual = (dx, dy) => {
         const dist = Math.hypot(dx, dy);
@@ -767,7 +791,7 @@
         const ky = dist > 0.01 ? Math.sin(angle) * clamped : 0;
         if (knob) knob.style.transform = `translate(${kx}px, ${ky}px)`;
         this.touchMoveX = kx / maxRadius;
-        this.touchMoveY = -ky / maxRadius; // Up on screen = forward (+1)
+        this.touchMoveY = -ky / maxRadius;
       };
 
       const resetJoy = () => {
@@ -775,10 +799,15 @@
         this.touchMoveX = 0;
         this.touchMoveY = 0;
         if (knob) knob.style.transform = 'translate(0px, 0px)';
+        if (joy) {
+          joy.classList.remove('active');
+          joy.style.left = '';
+          joy.style.bottom = '';
+        }
       };
 
-      if (joy) {
-        joy.addEventListener('touchstart', (e) => {
+      if (joyZone) {
+        joyZone.addEventListener('touchstart', (e) => {
           if (this.state !== 'playing' || this.ult.active) return;
           e.preventDefault();
           e.stopPropagation();
@@ -786,14 +815,22 @@
           if (this.joyTouchId === null && e.changedTouches.length > 0) {
             const t = e.changedTouches[0];
             this.joyTouchId = t.identifier;
-            const rect = joy.getBoundingClientRect();
-            this.joyOriginX = rect.left + rect.width / 2;
-            this.joyOriginY = rect.top + rect.height / 2;
-            updateJoyVisual(t.clientX - this.joyOriginX, t.clientY - this.joyOriginY);
+            const zRect = joyZone.getBoundingClientRect();
+            this.joyOriginX = t.clientX;
+            this.joyOriginY = t.clientY;
+            // Reposition floating joystick smoothly right under thumb!
+            if (joy) {
+              joy.classList.add('active');
+              const relX = Math.max(58, Math.min(zRect.width - 58, t.clientX - zRect.left));
+              const relBottom = Math.max(58, Math.min(zRect.height - 58, zRect.bottom - t.clientY));
+              joy.style.left = `${relX - 59}px`;
+              joy.style.bottom = `${relBottom - 59}px`;
+            }
+            updateJoyVisual(0, 0);
           }
         }, { passive: false });
 
-        joy.addEventListener('touchmove', (e) => {
+        joyZone.addEventListener('touchmove', (e) => {
           if (this.joyTouchId === null) return;
           e.preventDefault();
           for (const t of e.changedTouches) {
@@ -813,8 +850,8 @@
             }
           }
         };
-        joy.addEventListener('touchend', endJoy, { passive: true });
-        joy.addEventListener('touchcancel', endJoy, { passive: true });
+        joyZone.addEventListener('touchend', endJoy, { passive: true });
+        joyZone.addEventListener('touchcancel', endJoy, { passive: true });
       }
 
       // 2. Touch Drag on Canvas for 1st-Person Aiming (Right Thumb / Anywhere on Canvas)
@@ -862,7 +899,7 @@
       canvas.addEventListener('touchend', endLook, { passive: true });
       canvas.addEventListener('touchcancel', endLook, { passive: true });
 
-      // 3. Touch Action Buttons (Attack, Skill, Dash, 180 Turn)
+      // 3. Touch Action Buttons (Attack with Drag-to-Aim!, Skill, Dash, 180 Turn)
       const atkBtn = this.dom.touchAttackBtn;
       if (atkBtn) {
         atkBtn.addEventListener('touchstart', (e) => {
@@ -872,12 +909,45 @@
           this.sound.init();
           this.touchAttackHeld = true;
           atkBtn.classList.add('pressed');
+          if (this.atkTouchId === null && e.changedTouches.length > 0) {
+            const t = e.changedTouches[0];
+            this.atkTouchId = t.identifier;
+            this.atkLastX = t.clientX;
+            this.atkLastY = t.clientY;
+          }
           this._tryPrimaryAttack();
+        }, { passive: false });
+        atkBtn.addEventListener('touchmove', (e) => {
+          if (this.state !== 'playing' || this.ult.active || this.atkTouchId === null) return;
+          e.preventDefault();
+          for (const t of e.changedTouches) {
+            if (t.identifier === this.atkTouchId) {
+              const dx = t.clientX - this.atkLastX;
+              const dy = t.clientY - this.atkLastY;
+              this.atkLastX = t.clientX;
+              this.atkLastY = t.clientY;
+              const sens = 0.0052;
+              this.yaw -= dx * sens;
+              this.pitch = Math.max(-0.95, Math.min(0.95, this.pitch - dy * sens));
+              this.saber.addMouseSway(dx * 1.3, dy * 1.3);
+              this.claws.addMouseSway(dx * 1.3, dy * 1.3);
+              this.launcher.addMouseSway(dx * 1.3, dy * 1.3);
+              break;
+            }
+          }
         }, { passive: false });
         const endAtk = (e) => {
           e.preventDefault();
-          this.touchAttackHeld = false;
-          atkBtn.classList.remove('pressed');
+          for (const t of e.changedTouches) {
+            if (t.identifier === this.atkTouchId) {
+              this.atkTouchId = null;
+              break;
+            }
+          }
+          if (this.atkTouchId === null) {
+            this.touchAttackHeld = false;
+            atkBtn.classList.remove('pressed');
+          }
         };
         atkBtn.addEventListener('touchend', endAtk, { passive: false });
         atkBtn.addEventListener('touchcancel', endAtk, { passive: false });
@@ -955,6 +1025,7 @@
       this.dom.pauseOverlay.classList.add('hidden');
       this.dom.gameoverOverlay.classList.add('hidden');
       this.dom.hud.classList.remove('hidden');
+      if (this.dom.floatingPauseBtn) this.dom.floatingPauseBtn.classList.remove('hidden');
 
       this.state = 'playing';
       this.activeWeaponIndex = -1; // Force equip trigger
@@ -992,7 +1063,13 @@
       this.touchMoveY = 0;
       this.joyTouchId = null;
       this.lookTouchId = null;
+      this.atkTouchId = null;
       if (this.dom.joyKnob) this.dom.joyKnob.style.transform = 'translate(0px, 0px)';
+      if (this.dom.touchJoystick) {
+        this.dom.touchJoystick.classList.remove('active');
+        this.dom.touchJoystick.style.left = '';
+        this.dom.touchJoystick.style.bottom = '';
+      }
       if (this.dom.touchAttackBtn) this.dom.touchAttackBtn.classList.remove('pressed');
     }
 
@@ -1820,10 +1897,19 @@
       const canUseSkill = s.energy >= this.getCurrentSkillCost();
       this.dom.energyFill.classList.toggle('low', !canUseSkill);
       if (this.dom.touchSkillBtn) {
-        this.dom.touchSkillBtn.style.opacity = canUseSkill ? '1' : '0.45';
+        this.dom.touchSkillBtn.style.opacity = canUseSkill ? '1' : '0.52';
+      }
+      if (this.dom.touchSkillFill) {
+        this.dom.touchSkillFill.style.height = `${energyPct}%`;
+      }
+      if (this.dom.touchSkillLabel) {
+        this.dom.touchSkillLabel.textContent = canUseSkill ? '스킬' : `${energyPct}%`;
       }
       if (this.dom.touchDashBtn) {
-        this.dom.touchDashBtn.style.opacity = this.dashCdTimer <= 0 ? '1' : '0.45';
+        this.dom.touchDashBtn.style.opacity = this.dashCdTimer <= 0 ? '1' : '0.52';
+      }
+      if (this.dom.touchDashLabel) {
+        this.dom.touchDashLabel.textContent = this.dashCdTimer <= 0 ? '💨 대시' : `${this.dashCdTimer.toFixed(1)}초`;
       }
 
       if (this.dom.ultFill && this.dom.ultText) {
