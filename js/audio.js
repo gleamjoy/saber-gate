@@ -11,18 +11,25 @@
     }
 
     init() {
-      if (this.ctx) {
-        if (this.ctx.state === 'suspended') {
-          this.ctx.resume();
+      try {
+        if (this.ctx) {
+          if (this.ctx.state === 'suspended') {
+            Promise.resolve(this.ctx.resume()).catch(() => {});
+          }
+          return;
         }
-        return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : 0.45;
+        this.masterGain.connect(this.ctx.destination);
+        if (this.ctx.state === 'suspended') {
+          Promise.resolve(this.ctx.resume()).catch(() => {});
+        }
+      } catch (e) {
+        this.ctx = null;
       }
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.45;
-      this.masterGain.connect(this.ctx.destination);
     }
 
     setMuted(muted) {

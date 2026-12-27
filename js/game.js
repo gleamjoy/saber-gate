@@ -173,10 +173,20 @@
       // Input State
       this.keys = {};
       this.mouseDownLeft = false;
+      this.touchAttackHeld = false;
       this.isDragging = false;
       this.lastMouseX = 0;
       this.lastMouseY = 0;
       this.isPointerLocked = false;
+      this.isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      this.joyTouchId = null;
+      this.joyOriginX = 0;
+      this.joyOriginY = 0;
+      this.lookTouchId = null;
+      this.lookLastX = 0;
+      this.lookLastY = 0;
 
       // Stage & Wave State
       this.stage = 1;
@@ -203,7 +213,12 @@
       this._buildColorPickers();
       this._buildWeaponSelectors();
       this._bindEvents();
+      this._bindTouchControls();
       this._updateRecordsUI();
+      this._syncFullscreenUI();
+      if (this.isTouchDevice) {
+        this._enableTouchUI();
+      }
       this.selectSaberColor(0);
       this.selectWeapon(0, false);
 
@@ -279,8 +294,18 @@
         weaponHotbar: document.getElementById('weapon-hotbar'),
         saberDot: document.getElementById('saber-dot'),
         saberName: document.getElementById('saber-name'),
+        fullscreenBtn: document.getElementById('fullscreen-btn'),
         muteBtn: document.getElementById('mute-btn'),
+        pauseHudBtn: document.getElementById('pause-hud-btn'),
         lockHint: document.getElementById('lock-hint'),
+
+        touchControls: document.getElementById('touch-controls'),
+        touchJoystick: document.getElementById('touch-joystick'),
+        joyKnob: document.getElementById('joy-knob'),
+        touchAttackBtn: document.getElementById('touch-attack-btn'),
+        touchSkillBtn: document.getElementById('touch-skill-btn'),
+        touchDashBtn: document.getElementById('touch-dash-btn'),
+        touchTurnBtn: document.getElementById('touch-turn-btn'),
 
         startOverlay: document.getElementById('start-overlay'),
         startWeaponPicker: document.getElementById('start-weapon-picker'),
@@ -289,6 +314,7 @@
         startBestStage: document.getElementById('start-best-stage'),
         startBestScore: document.getElementById('start-best-score'),
         startBtn: document.getElementById('start-btn'),
+        startFullscreenBtn: document.getElementById('start-fullscreen-btn'),
 
         upgradeOverlay: document.getElementById('upgrade-overlay'),
         upgradeHeading: document.getElementById('upgrade-heading'),
@@ -297,6 +323,7 @@
         pauseOverlay: document.getElementById('pause-overlay'),
         pauseColorPicker: document.getElementById('pause-color-picker'),
         resumeBtn: document.getElementById('resume-btn'),
+        pauseFullscreenBtn: document.getElementById('pause-fullscreen-btn'),
         restartPauseBtn: document.getElementById('restart-pause-btn'),
 
         gameoverOverlay: document.getElementById('gameover-overlay'),
@@ -366,9 +393,11 @@
               <span class="ws-sub">${w.skillShort}</span>
             </span>
           `;
+          slot.addEventListener('mousedown', (e) => e.stopPropagation());
+          slot.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
           slot.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (this.state === 'playing') {
+            if (this.state === 'playing' && !this.ult.active) {
               this.selectWeapon(idx, true);
             }
           });
@@ -473,11 +502,13 @@
     }
 
     _bindEvents() {
-      window.addEventListener('resize', () => {
+      const handleResize = () => {
         this.camera.aspect = window.innerWidth / window.innerHeight;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(window.innerWidth, window.innerHeight);
-      });
+      };
+      window.addEventListener('resize', handleResize);
+      window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
 
       this.dom.startBtn.addEventListener('click', () => this.startNewRun());
       this.dom.retryBtn.addEventListener('click', () => this.startNewRun());
@@ -488,10 +519,36 @@
         this._toggleMute();
       });
 
-      if (this.dom.ultBtn) {
-        this.dom.ultBtn.addEventListener('mousedown', (e) => {
+      if (this.dom.pauseHudBtn) {
+        this.dom.pauseHudBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+        this.dom.pauseHudBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (this.state === 'playing') this.pauseGame();
         });
+      }
+
+      // Fullscreen buttons (Start screen, In-Game HUD, Pause menu)
+      [this.dom.fullscreenBtn, this.dom.startFullscreenBtn, this.dom.pauseFullscreenBtn].forEach((btn) => {
+        if (!btn) return;
+        btn.addEventListener('mousedown', (e) => e.stopPropagation());
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this._toggleFullscreen();
+        });
+      });
+
+      document.addEventListener('fullscreenchange', () => {
+        this._syncFullscreenUI();
+        handleResize();
+      });
+      document.addEventListener('webkitfullscreenchange', () => {
+        this._syncFullscreenUI();
+        handleResize();
+      });
+
+      if (this.dom.ultBtn) {
+        this.dom.ultBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+        this.dom.ultBtn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
         this.dom.ultBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           if (this.state === 'playing' && !this.ult.active) {
@@ -545,11 +602,11 @@
       }, { passive: true });
 
       this.renderer.domElement.addEventListener('mousedown', (e) => {
-        if (this.state !== 'playing' || this.ult.active) return;
+        if (this.state !== 'playing' || this.ult.active || this.isTouchDevice) return;
         this.sound.init();
         if (!this.isPointerLocked && this.renderer.domElement.requestPointerLock) {
           try {
-            this.renderer.domElement.requestPointerLock();
+            Promise.resolve(this.renderer.domElement.requestPointerLock()).catch(() => {});
           } catch (err) {}
         }
         this.lastMouseX = e.clientX;
@@ -632,7 +689,218 @@
 
     _toggleMute() {
       const muted = this.sound.toggleMute();
-      this.dom.muteBtn.textContent = muted ? '🔇 음소거됨' : '🔊 사운드 켜짐';
+      this.dom.muteBtn.textContent = muted ? '🔇 음소거' : '🔊 사운드';
+    }
+
+    _isFullscreen() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+    }
+
+    _toggleFullscreen() {
+      const doc = document;
+      const el = doc.documentElement;
+      try {
+        if (this._isFullscreen()) {
+          const exit = doc.exitFullscreen || doc.webkitExitFullscreen || doc.msExitFullscreen;
+          if (exit) Promise.resolve(exit.call(doc)).catch(() => {});
+        } else {
+          const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+          if (req) {
+            Promise.resolve(req.call(el)).catch(() => {
+              if (this.state === 'playing') {
+                this._showBanner('전체화면 안내', '브라우저 메뉴에서 전체화면 또는 홈 화면 추가를 이용하세요!', 2.4);
+              }
+            });
+          } else {
+            if (this.state === 'playing') {
+              this._showBanner('전체화면 안내', 'iOS Safari는 공유 → "홈 화면에 추가"로 전체화면 플레이가 가능합니다!', 2.8);
+            } else {
+              alert('iOS Safari에서는 하단 공유 버튼 → "홈 화면에 추가"를 누르면 전체화면으로 플레이할 수 있습니다.');
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    _syncFullscreenUI() {
+      const active = this._isFullscreen();
+      if (this.dom.fullscreenBtn) {
+        this.dom.fullscreenBtn.textContent = active ? '⛶ 창모드' : '⛶ 전체화면';
+      }
+      if (this.dom.startFullscreenBtn) {
+        this.dom.startFullscreenBtn.textContent = active ? '⛶ 전체화면 해제' : '⛶ 전체화면으로 전환';
+      }
+      if (this.dom.pauseFullscreenBtn) {
+        this.dom.pauseFullscreenBtn.textContent = active ? '⛶ 전체화면 해제' : '⛶ 전체화면 전환';
+      }
+    }
+
+    _enableTouchUI() {
+      this.isTouchDevice = true;
+      document.body.classList.add('is-touch');
+      if (this.dom.touchControls) {
+        this.dom.touchControls.classList.remove('hidden');
+      }
+      if (this.dom.lockHint) {
+        this.dom.lockHint.classList.add('hidden');
+      }
+    }
+
+    _bindTouchControls() {
+      const canvas = this.renderer.domElement;
+
+      // Auto-detect touch on hybrid devices on first touch
+      window.addEventListener('touchstart', () => {
+        if (!this.isTouchDevice) this._enableTouchUI();
+      }, { passive: true, once: true });
+
+      // 1. Virtual Joystick (Left Thumb Movement)
+      const joy = this.dom.touchJoystick;
+      const knob = this.dom.joyKnob;
+      const maxRadius = 38;
+
+      const updateJoyVisual = (dx, dy) => {
+        const dist = Math.hypot(dx, dy);
+        const clamped = Math.min(maxRadius, dist);
+        const angle = Math.atan2(dy, dx);
+        const kx = dist > 0.01 ? Math.cos(angle) * clamped : 0;
+        const ky = dist > 0.01 ? Math.sin(angle) * clamped : 0;
+        if (knob) knob.style.transform = `translate(${kx}px, ${ky}px)`;
+        this.touchMoveX = kx / maxRadius;
+        this.touchMoveY = -ky / maxRadius; // Up on screen = forward (+1)
+      };
+
+      const resetJoy = () => {
+        this.joyTouchId = null;
+        this.touchMoveX = 0;
+        this.touchMoveY = 0;
+        if (knob) knob.style.transform = 'translate(0px, 0px)';
+      };
+
+      if (joy) {
+        joy.addEventListener('touchstart', (e) => {
+          if (this.state !== 'playing' || this.ult.active) return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.sound.init();
+          if (this.joyTouchId === null && e.changedTouches.length > 0) {
+            const t = e.changedTouches[0];
+            this.joyTouchId = t.identifier;
+            const rect = joy.getBoundingClientRect();
+            this.joyOriginX = rect.left + rect.width / 2;
+            this.joyOriginY = rect.top + rect.height / 2;
+            updateJoyVisual(t.clientX - this.joyOriginX, t.clientY - this.joyOriginY);
+          }
+        }, { passive: false });
+
+        joy.addEventListener('touchmove', (e) => {
+          if (this.joyTouchId === null) return;
+          e.preventDefault();
+          for (const t of e.changedTouches) {
+            if (t.identifier === this.joyTouchId) {
+              updateJoyVisual(t.clientX - this.joyOriginX, t.clientY - this.joyOriginY);
+              break;
+            }
+          }
+        }, { passive: false });
+
+        const endJoy = (e) => {
+          if (this.joyTouchId === null) return;
+          for (const t of e.changedTouches) {
+            if (t.identifier === this.joyTouchId) {
+              resetJoy();
+              break;
+            }
+          }
+        };
+        joy.addEventListener('touchend', endJoy, { passive: true });
+        joy.addEventListener('touchcancel', endJoy, { passive: true });
+      }
+
+      // 2. Touch Drag on Canvas for 1st-Person Aiming (Right Thumb / Anywhere on Canvas)
+      canvas.addEventListener('touchstart', (e) => {
+        if (this.state !== 'playing' || this.ult.active) return;
+        e.preventDefault();
+        this.sound.init();
+        if (this.lookTouchId === null && e.changedTouches.length > 0) {
+          const t = e.changedTouches[0];
+          this.lookTouchId = t.identifier;
+          this.lookLastX = t.clientX;
+          this.lookLastY = t.clientY;
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (this.state !== 'playing' || this.ult.active || this.lookTouchId === null) return;
+        e.preventDefault();
+        for (const t of e.changedTouches) {
+          if (t.identifier === this.lookTouchId) {
+            const dx = t.clientX - this.lookLastX;
+            const dy = t.clientY - this.lookLastY;
+            this.lookLastX = t.clientX;
+            this.lookLastY = t.clientY;
+            const sens = 0.0048;
+            this.yaw -= dx * sens;
+            this.pitch = Math.max(-0.95, Math.min(0.95, this.pitch - dy * sens));
+            this.saber.addMouseSway(dx * 1.4, dy * 1.4);
+            this.claws.addMouseSway(dx * 1.4, dy * 1.4);
+            this.launcher.addMouseSway(dx * 1.4, dy * 1.4);
+            break;
+          }
+        }
+      }, { passive: false });
+
+      const endLook = (e) => {
+        if (this.lookTouchId === null) return;
+        for (const t of e.changedTouches) {
+          if (t.identifier === this.lookTouchId) {
+            this.lookTouchId = null;
+            break;
+          }
+        }
+      };
+      canvas.addEventListener('touchend', endLook, { passive: true });
+      canvas.addEventListener('touchcancel', endLook, { passive: true });
+
+      // 3. Touch Action Buttons (Attack, Skill, Dash, 180 Turn)
+      const atkBtn = this.dom.touchAttackBtn;
+      if (atkBtn) {
+        atkBtn.addEventListener('touchstart', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.state !== 'playing' || this.ult.active) return;
+          this.sound.init();
+          this.touchAttackHeld = true;
+          atkBtn.classList.add('pressed');
+          this._tryPrimaryAttack();
+        }, { passive: false });
+        const endAtk = (e) => {
+          e.preventDefault();
+          this.touchAttackHeld = false;
+          atkBtn.classList.remove('pressed');
+        };
+        atkBtn.addEventListener('touchend', endAtk, { passive: false });
+        atkBtn.addEventListener('touchcancel', endAtk, { passive: false });
+      }
+
+      const bindTapBtn = (el, fn) => {
+        if (!el) return;
+        el.addEventListener('touchstart', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.state !== 'playing' || this.ult.active) return;
+          this.sound.init();
+          el.classList.add('pressed');
+          fn();
+        }, { passive: false });
+        const clear = () => el.classList.remove('pressed');
+        el.addEventListener('touchend', clear, { passive: true });
+        el.addEventListener('touchcancel', clear, { passive: true });
+      };
+
+      bindTapBtn(this.dom.touchSkillBtn, () => this._tryWeaponSkill());
+      bindTapBtn(this.dom.touchDashBtn, () => this._tryDash());
+      bindTapBtn(this.dom.touchTurnBtn, () => { this.targetTurnYawOffset += Math.PI; });
     }
 
     startNewRun() {
@@ -674,6 +942,12 @@
       this.pitch = -0.03;
       this.keys = {};
       this.mouseDownLeft = false;
+      this.touchAttackHeld = false;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      this.joyTouchId = null;
+      this.lookTouchId = null;
+      if (this.dom.joyKnob) this.dom.joyKnob.style.transform = 'translate(0px, 0px)';
 
       // Switch UI overlays
       this.dom.startOverlay.classList.add('hidden');
@@ -691,9 +965,13 @@
     }
 
     _requestLock() {
+      if (this.isTouchDevice) {
+        if (this.dom.lockHint) this.dom.lockHint.classList.add('hidden');
+        return;
+      }
       if (this.renderer.domElement.requestPointerLock) {
         try {
-          this.renderer.domElement.requestPointerLock();
+          Promise.resolve(this.renderer.domElement.requestPointerLock()).catch(() => {});
         } catch (e) {}
       }
       this.dom.lockHint.classList.toggle('hidden', this.isPointerLocked);
@@ -707,9 +985,21 @@
       }
     }
 
+    _resetTouchInputs() {
+      this.mouseDownLeft = false;
+      this.touchAttackHeld = false;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      this.joyTouchId = null;
+      this.lookTouchId = null;
+      if (this.dom.joyKnob) this.dom.joyKnob.style.transform = 'translate(0px, 0px)';
+      if (this.dom.touchAttackBtn) this.dom.touchAttackBtn.classList.remove('pressed');
+    }
+
     pauseGame() {
       this.state = 'paused';
       this.sound.setHumActive(false);
+      this._resetTouchInputs();
       this._exitLock();
       this.dom.pauseOverlay.classList.remove('hidden');
       this.dom.lockHint.classList.add('hidden');
@@ -877,21 +1167,22 @@
     }
 
     _getMoveVector() {
-      let forward = 0;
-      let right = 0;
+      let forward = this.touchMoveY;
+      let right = this.touchMoveX;
       if (this.keys['KeyW'] || this.keys['ArrowUp']) forward += 1;
       if (this.keys['KeyS'] || this.keys['ArrowDown']) forward -= 1;
       if (this.keys['KeyD'] || this.keys['ArrowRight']) right += 1;
       if (this.keys['KeyA'] || this.keys['ArrowLeft']) right -= 1;
 
       const vec = new THREE.Vector3();
-      if (forward !== 0 || right !== 0) {
+      if (Math.abs(forward) > 0.05 || Math.abs(right) > 0.05) {
         const fx = -Math.sin(this.yaw);
         const fz = -Math.cos(this.yaw);
         const rx = Math.cos(this.yaw);
         const rz = -Math.sin(this.yaw);
         vec.set(fx * forward + rx * right, 0, fz * forward + rz * right);
-        vec.normalize();
+        const len = vec.length();
+        if (len > 1) vec.divideScalar(len);
       }
       return vec;
     }
@@ -1083,7 +1374,7 @@
       const watchYaw = Math.hypot(dx, dz) > 0.4 ? Math.atan2(-dx, -dz) : 0;
 
       this.stats.ultCharge = 0;
-      this.mouseDownLeft = false;
+      this._resetTouchInputs();
       this.dashTimer = 0;
       this.lungeTimer = 0;
       this.targetTurnYawOffset = 0;
@@ -1407,7 +1698,7 @@
       this.sound.playStageClear();
       this.saber.clearWaves();
       this.launcher.clearProjectiles();
-      this.mouseDownLeft = false;
+      this._resetTouchInputs();
 
       // Auto-repair 15% of castle gate durability on stage clear
       this.stats.gateHp = Math.min(this.stats.gateMaxHp, this.stats.gateHp + Math.round(this.stats.gateMaxHp * 0.15));
@@ -1464,7 +1755,7 @@
       this.state = 'gameover';
       this._exitLock();
       this.sound.stopHum();
-      this.mouseDownLeft = false;
+      this._resetTouchInputs();
 
       let isNewRecord = false;
       if (this.stage > this.records.bestStage) {
@@ -1528,6 +1819,12 @@
       this.dom.energyFill.style.width = `${energyPct}%`;
       const canUseSkill = s.energy >= this.getCurrentSkillCost();
       this.dom.energyFill.classList.toggle('low', !canUseSkill);
+      if (this.dom.touchSkillBtn) {
+        this.dom.touchSkillBtn.style.opacity = canUseSkill ? '1' : '0.45';
+      }
+      if (this.dom.touchDashBtn) {
+        this.dom.touchDashBtn.style.opacity = this.dashCdTimer <= 0 ? '1' : '0.45';
+      }
 
       if (this.dom.ultFill && this.dom.ultText) {
         const ultPct = Math.floor(Math.min(100, s.ultCharge));
@@ -1744,8 +2041,8 @@
       this.playerPos.x = Math.max(-cfg.PLAYER_BOUNDS_X, Math.min(cfg.PLAYER_BOUNDS_X, this.playerPos.x));
       this.playerPos.z = Math.max(cfg.PLAYER_MIN_Z, Math.min(cfg.PLAYER_MAX_Z, this.playerPos.z));
 
-      // Continuous primary attack while holding Left Click
-      if (this.mouseDownLeft) {
+      // Continuous primary attack while holding Left Click or Touch Attack button
+      if (this.mouseDownLeft || this.touchAttackHeld) {
         const def = this.getActiveWeaponDef();
         if (def.id === 'saber' && !this.saber.isSwinging) {
           this._tryPrimaryAttack();

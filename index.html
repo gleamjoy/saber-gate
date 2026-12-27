@@ -2,7 +2,11 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#070b14" />
   <title>SABER GATE — 무한 광선검 성문 디펜스</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
@@ -140,7 +144,32 @@
           <span id="saber-dot" class="saber-dot"></span>
           <span id="saber-name">시안 블루</span>
         </div>
-        <button id="mute-btn" class="mini-btn" type="button">🔊 사운드 켜짐</button>
+        <div class="hud-util-btns">
+          <button id="fullscreen-btn" class="mini-btn" type="button" title="전체화면 전환">⛶ 전체화면</button>
+          <button id="mute-btn" class="mini-btn" type="button">🔊 사운드</button>
+          <button id="pause-hud-btn" class="mini-btn" type="button" title="일시정지">⏸ 일시정지</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Touch Controls (Auto-shown on touch devices) -->
+    <div id="touch-controls" class="touch-controls hidden">
+      <div id="touch-joystick" class="touch-joystick">
+        <div class="joy-base">
+          <div id="joy-knob" class="joy-knob"></div>
+        </div>
+        <div class="joy-hint">이동</div>
+      </div>
+
+      <div id="touch-actions" class="touch-actions">
+        <div class="touch-sub-row">
+          <button id="touch-turn-btn" class="touch-btn touch-mini" type="button">🔄 180°</button>
+          <button id="touch-dash-btn" class="touch-btn touch-mini" type="button">💨 대시</button>
+        </div>
+        <div class="touch-main-row">
+          <button id="touch-skill-btn" class="touch-btn touch-skill" type="button">⚡ 스킬</button>
+          <button id="touch-attack-btn" class="touch-btn touch-attack" type="button">⚔️ 공격</button>
+        </div>
       </div>
     </div>
 
@@ -183,7 +212,10 @@
         최고 기록: <strong id="start-best-stage">STAGE 1</strong> · 최고 점수 <strong id="start-best-score">0</strong>
       </div>
 
-      <button id="start-btn" class="primary-btn" type="button">⚡ 무장 가동 &amp; 성문 방어 시작</button>
+      <div class="start-action-bar">
+        <button id="start-btn" class="primary-btn" type="button">⚡ 무장 가동 &amp; 성문 방어 시작</button>
+        <button id="start-fullscreen-btn" class="secondary-btn fs-btn" type="button">⛶ 전체화면으로 전환</button>
+      </div>
     </div>
   </div>
 
@@ -208,6 +240,7 @@
       </div>
       <div class="btn-stack">
         <button id="resume-btn" class="primary-btn" type="button">▶ 계속 방어하기</button>
+        <button id="pause-fullscreen-btn" class="secondary-btn fs-btn" type="button">⛶ 전체화면 전환</button>
         <button id="restart-pause-btn" class="secondary-btn" type="button">🔄 처음부터 다시 시작</button>
       </div>
     </div>
